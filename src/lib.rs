@@ -3,7 +3,7 @@
 
 mod logger;
 
-use logger::RaaLogger;
+pub use logger::RaaLogger;
 
 #[allow(unused_imports)]
 pub use log::{debug, error, info, trace, warn};
