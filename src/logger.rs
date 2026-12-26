@@ -83,9 +83,11 @@ impl RaaLogger {
         buf.push(s);
     }
 
-    fn log_to_file(mut file: &std::fs::File, s: String) -> Result<()> {
+    fn log_to_file(file: &std::fs::File, s: String) -> Result<()> {
         use std::io::Write;
-        writeln!(file, "{}", s)?;
+        let mut line = s;
+        line.push('\n');
+        (&*file).write_all(line.as_bytes())?;
         Ok(())
     }
 
