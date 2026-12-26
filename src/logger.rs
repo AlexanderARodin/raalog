@@ -42,7 +42,7 @@ impl RaaLogger {
         self
     }
 
-    pub fn set_file_mode<P:AsRef<std::path::Path>>(&self, file_name: &P) -> Result<&Self> {
+    pub fn set_file_mode<P: AsRef<std::path::Path>>(&self, file_name: &P) -> Result<&Self> {
         let file = std::fs::File::options()
             .append(true)
             .create(true)
@@ -69,10 +69,7 @@ impl RaaLogger {
 //  //  //  //  //  //  //  //
 impl RaaLogger {
     fn set_mode(&self, new_mode: RaaLoggerMode) -> &Self {
-        let mode: &mut RaaLoggerMode = &mut self
-            .mode
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
+        let mode: &mut RaaLoggerMode = &mut self.mode.write().unwrap_or_else(|e| e.into_inner());
         *mode = new_mode;
 
         self
@@ -103,15 +100,13 @@ impl RaaLogger {
             }
             //result.push_str(&line.0);
             let sign = match line.1 {
-                    convertor::LinePosition::NULL   => '?',
-                    convertor::LinePosition::Single => ':',
-                    convertor::LinePosition::First  => '*',
-                    convertor::LinePosition::Middle => '│',
-                    convertor::LinePosition::Last   => '└',
+                convertor::LinePosition::NULL => '?',
+                convertor::LinePosition::Single => ':',
+                convertor::LinePosition::First => '*',
+                convertor::LinePosition::Middle => '│',
+                convertor::LinePosition::Last => '└',
             };
-            result.push_str(
-                &format!("[{:>5}] {} {}", record.level(), sign, line.0)
-            );
+            result.push_str(&format!("[{:>5}] {} {}", record.level(), sign, line.0));
         }
 
         result
@@ -134,26 +129,22 @@ impl log::Log for RaaLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
+        let s = Self::reformat(record);
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
-            RaaLoggerMode::Off => return,
+            RaaLoggerMode::Off => {}
             RaaLoggerMode::File(file) => {
-                let s = Self::reformat(record);
                 let _ = RaaLogger::log_to_file(file, s);
             }
             RaaLoggerMode::Buffer(buf) => {
-                //let s = format!("[{:>5}]: {}", record.level(), record.args());
-                let s = Self::reformat(record);
                 RaaLogger::log_to_buffer(buf, s);
             }
             RaaLoggerMode::StdErr => {
                 use std::io::Write;
-                let s = Self::reformat(record);
                 let _ = writeln!(std::io::stderr().lock(), "{}", s);
             }
             RaaLoggerMode::StdOut => {
                 use std::io::Write;
-                let s = Self::reformat(record);
                 let _ = writeln!(std::io::stdout().lock(), "{}", s);
             }
         }
