@@ -2,27 +2,26 @@
 
 ## usage
 ```rust
-use eyre::Result;
+use std::result::Result;
 #[allow(unused_imports)]
 use raalog::{debug, error, info, trace, warn};
 
-fn main() -> Result<()> {
-    log_init();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    log_init()?;
 
     trace!("############\n<-----\n.\n ");
     Ok(())
 }
 
 //  //  //  //  //  //  //  //
-fn log_init() {
-    raalog::init()
-        .expect("unable init log system")
-        .set_file_mode(&"/tmp/rust_debug.log")
-        .expect("unable to set file mode of logger")
+fn log_init() -> Result<()> {
+    raalog::init()?
+        .set_file_mode(&"/tmp/rust_debug.log")?
         .set_level(raalog::LevelFilter::Trace);
 
     trace!("\n.\n----->\n############");
     set_panic_hook();
+    Ok(())
 }
 
 //  //  //  //  //  //  //  //
@@ -44,3 +43,6 @@ fn set_panic_hook() {
 
 ## others
 - [x] multi-line
+- [x] `flush()` — flushes the file in File mode, no-op otherwise
+- [x] idempotent `init()` — repeated calls return the same logger instead of failing
+- [x] I/O errors from file writes/flushes are reported to stderr (best-effort, never panics)

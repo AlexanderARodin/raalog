@@ -1,4 +1,3 @@
-use anyhow::Result;
 use log::{Metadata, Record};
 use std::sync::RwLock;
 
@@ -18,19 +17,29 @@ enum RaaLoggerMode {
 }
 
 //  //  //  //  //  //  //  //
+/// Error returned by [`RaaLogger::init`] when a different logger is already installed.
+#[derive(Debug)]
+pub struct InitError(log::SetLoggerError);
+
+impl std::fmt::Display for InitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "another logger is already installed: {}", self.0)
+    }
+}
+impl std::error::Error for InitError {}
+
+//  //  //  //  //  //  //  //
 pub struct RaaLogger {
     mode: RwLock<RaaLoggerMode>,
 }
 
 #[allow(dead_code)]
 impl RaaLogger {
-    pub fn init() -> Result<&'static Self> {
+    pub fn init() -> std::result::Result<&'static Self, InitError> {
         if let Err(ee) = log::set_logger(&RAA_LOGGER) {
             // A logger is already installed; treat it as ours only if it really is.
             if !std::ptr::eq(log::logger(), &RAA_LOGGER) {
-                return Err(anyhow::anyhow!(
-                    "another logger is already installed: {}", ee
-                ));
+                return Err(InitError(ee));
             }
         } else {
             log::set_max_level(log::LevelFilter::Info);
@@ -43,7 +52,10 @@ impl RaaLogger {
         self
     }
 
-    pub fn set_file_mode<P: AsRef<std::path::Path>>(&self, file_name: &P) -> Result<&Self> {
+    pub fn set_file_mode<P: AsRef<std::path::Path>>(
+        &self,
+        file_name: &P,
+    ) -> std::io::Result<&Self> {
         let file = std::fs::File::options()
             .append(true)
             .create(true)
@@ -102,14 +114,12 @@ impl RaaLogger {
     fn reformat(record: &Record) -> String {
         let message = record.args().to_string();
         let parsed = convertor::convert_to_lines(Some(&message));
-        //let parsed = convertor::convert_to_lines(record.args().as_str());
         let mut result = String::new();
 
         for line in parsed {
             if !result.is_empty() {
                 result.push('\n');
             }
-            //result.push_str(&line.0);
             let sign = match line.1 {
                 convertor::LinePosition::NULL => '?',
                 convertor::LinePosition::Single => ':',
@@ -182,8 +192,10 @@ impl log::Log for RaaLogger {
 #[cfg(test)]
 mod basic_validation {
     use super::*;
-    use crate as raalogger;
+    use crate as raalog;
     use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
     fn logger_lock() -> MutexGuard<'static, ()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -195,14 +207,14 @@ mod basic_validation {
     #[test]
     fn single_init() -> Result<()> {
         let _g = logger_lock();
-        let _ = raalogger::init();
+        let _ = raalog::init();
         Ok(())
     }
 
     #[test]
     fn double_init() -> Result<()> {
         let _g = logger_lock();
-        let _ = raalogger::init()?;
+        let _ = raalog::init()?;
         RaaLogger::init().expect("double init of RaaLogger");
         Ok(())
     }
@@ -211,7 +223,7 @@ mod basic_validation {
     #[test]
     fn buffer_err() -> Result<()> {
         let _g = logger_lock();
-        let _ = raalogger::init();
+        let _ = raalog::init();
         RAA_LOGGER.set_buffer_mode(&BUF_E);
 
         a_few_loggings();
@@ -271,9 +283,7 @@ mod basic_validation {
     #[test]
     fn to_stderr() -> Result<()> {
         let _g = logger_lock();
-        let _ = raalogger::init();
-        //RAA_LOGGER.set_pts("uni-pts");
-        //log::info!("test info_msg");
+        let _ = raalog::init();
 
         Ok(())
     }

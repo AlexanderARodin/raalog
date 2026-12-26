@@ -1,5 +1,7 @@
+type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
 #[test]
-fn simple_stdout_stderr() -> anyhow::Result<()> {
+fn simple_stdout_stderr() -> Result {
     let l = raalog::init()?;
 
     l.set_stdout_mode();

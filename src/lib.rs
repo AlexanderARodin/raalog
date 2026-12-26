@@ -1,9 +1,6 @@
-//use anyhow::Result;
-//use log::{Level, Metadata, Record};
-
 mod logger;
 
-pub use logger::RaaLogger;
+pub use logger::{InitError, RaaLogger};
 
 #[allow(unused_imports)]
 pub use log::{debug, error, info, trace, warn};
@@ -12,7 +9,7 @@ pub use log::LevelFilter;
 
 //  //  //  //  //  //  //  //
 
-pub fn init() -> anyhow::Result<&'static RaaLogger> {
+pub fn init() -> std::result::Result<&'static RaaLogger, InitError> {
     RaaLogger::init()
 }
 
