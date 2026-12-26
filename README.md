@@ -1,5 +1,12 @@
 # primitive implementation of [log](https://github.com/rust-lang/log) for [Rust](https://github.com/rust-lang)
 
+## installation
+Not published on crates.io yet; add it as a git dependency in your `Cargo.toml`:
+```toml
+[dependencies]
+raalog = { git = "https://github.com/AlexanderARodin/raalog.git", branch = "main" }
+```
+
 ## usage
 ```rust
 use std::result::Result;
@@ -14,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 //  //  //  //  //  //  //  //
-fn log_init() -> Result<()> {
+fn log_init() -> Result<(), Box<dyn std::error::Error>> {
     raalog::init()?
         .set_file_mode(&"/tmp/rust_debug.log")?
         .set_level(raalog::LevelFilter::Trace);
