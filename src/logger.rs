@@ -21,11 +21,6 @@ enum RaaLoggerMode {
 pub struct RaaLogger {
     mode: RwLock<RaaLoggerMode>,
 }
-impl Drop for RaaLogger {
-    fn drop(&mut self) {
-        log::warn!("RaaLogger has stopped");
-    }
-}
 
 #[allow(dead_code)]
 impl RaaLogger {
@@ -182,9 +177,18 @@ impl log::Log for RaaLogger {
 mod basic_validation {
     use super::*;
     use crate as raalogger;
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    fn logger_lock() -> MutexGuard<'static, ()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn single_init() -> Result<()> {
+        let _g = logger_lock();
         let _ = raalogger::init();
         Ok(())
     }
@@ -192,6 +196,7 @@ mod basic_validation {
     #[test]
     #[should_panic]
     fn double_init() {
+        let _g = logger_lock();
         let _ = raalogger::init();
         RaaLogger::init().expect("double init of RaaLogger");
     }
@@ -199,6 +204,7 @@ mod basic_validation {
     static BUF_E: RwLock<Vec<String>> = RwLock::new(Vec::new());
     #[test]
     fn buffer_err() -> Result<()> {
+        let _g = logger_lock();
         let _ = raalogger::init();
         RAA_LOGGER.set_buffer_mode(&BUF_E);
 
@@ -250,6 +256,7 @@ mod basic_validation {
 
     #[test]
     fn flush_does_not_panic() -> Result<()> {
+        let _g = logger_lock();
         let _ = crate::init();
         log::logger().flush();
         Ok(())
@@ -257,6 +264,7 @@ mod basic_validation {
 
     #[test]
     fn to_stderr() -> Result<()> {
+        let _g = logger_lock();
         let _ = raalogger::init();
         //RAA_LOGGER.set_pts("uni-pts");
         //log::info!("test info_msg");
