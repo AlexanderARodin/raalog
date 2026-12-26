@@ -26,9 +26,15 @@ pub struct RaaLogger {
 impl RaaLogger {
     pub fn init() -> Result<&'static Self> {
         if let Err(ee) = log::set_logger(&RAA_LOGGER) {
-            return Err(anyhow::anyhow!(ee.to_string()));
+            // A logger is already installed; treat it as ours only if it really is.
+            if !std::ptr::eq(log::logger(), &RAA_LOGGER) {
+                return Err(anyhow::anyhow!(
+                    "another logger is already installed: {}", ee
+                ));
+            }
+        } else {
+            log::set_max_level(log::LevelFilter::Info);
         }
-        log::set_max_level(log::LevelFilter::Info);
         Ok(&RAA_LOGGER)
     }
 
@@ -194,11 +200,11 @@ mod basic_validation {
     }
 
     #[test]
-    #[should_panic]
-    fn double_init() {
+    fn double_init() -> Result<()> {
         let _g = logger_lock();
-        let _ = raalogger::init();
+        let _ = raalogger::init()?;
         RaaLogger::init().expect("double init of RaaLogger");
+        Ok(())
     }
 
     static BUF_E: RwLock<Vec<String>> = RwLock::new(Vec::new());
