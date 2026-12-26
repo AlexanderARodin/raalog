@@ -155,7 +155,11 @@ impl log::Log for RaaLogger {
     }
 
     fn flush(&self) {
-        todo!("RaaLoggerMode needs flush()");
+        let mode = self.mode.read().expect("flush: RwLock");
+        if let RaaLoggerMode::File(file) = &*mode {
+            use std::io::Write;
+            let _ = (&*file).flush();
+        }
     }
 }
 
@@ -231,6 +235,13 @@ mod basic_validation {
         log::error!("some error");
     }
     //  //  //  //  //  //  //  //
+
+    #[test]
+    fn flush_does_not_panic() -> Result<()> {
+        let _ = crate::init();
+        log::logger().flush();
+        Ok(())
+    }
 
     #[test]
     fn to_stderr() -> Result<()> {

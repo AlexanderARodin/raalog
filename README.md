@@ -35,9 +35,6 @@ fn set_panic_hook() {
 }
 ```
 
-## not implemented (yet)
-- `flush()`
-
 ## logging modes
 - [x] silent
 - [x] to Buffer
