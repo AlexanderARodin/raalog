@@ -14,7 +14,7 @@ enum RaaLoggerMode {
     StdErr,
     StdOut,
     Buffer(&'static RwLock<Vec<String>>),
-    File(std::fs::File),
+    File(std::sync::Mutex<std::fs::File>),
 }
 
 //  //  //  //  //  //  //  //
@@ -47,7 +47,7 @@ impl RaaLogger {
             .append(true)
             .create(true)
             .open(file_name)?;
-        self.set_mode(RaaLoggerMode::File(file));
+        self.set_mode(RaaLoggerMode::File(std::sync::Mutex::new(file)));
         Ok(self)
     }
     pub fn set_buffer_mode(&self, buf: &'static RwLock<Vec<String>>) -> &Self {
@@ -80,12 +80,22 @@ impl RaaLogger {
         buf.push(s);
     }
 
-    fn log_to_file(file: &std::fs::File, s: String) -> Result<()> {
+    fn log_to_file(file: &std::fs::File, s: &str) -> std::io::Result<()> {
         use std::io::Write;
-        let mut line = s;
+        let mut line = s.to_owned();
         line.push('\n');
         (&*file).write_all(line.as_bytes())?;
         Ok(())
+    }
+
+    fn report_io_error(context: &str, err: std::io::Error) {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "raalog: {} failed: {}",
+            context,
+            err
+        );
     }
 
     fn reformat(record: &Record) -> String {
@@ -134,7 +144,10 @@ impl log::Log for RaaLogger {
         match mode {
             RaaLoggerMode::Off => {}
             RaaLoggerMode::File(file) => {
-                let _ = RaaLogger::log_to_file(file, s);
+                let file = file.lock().unwrap_or_else(|e| e.into_inner());
+                if let Err(e) = RaaLogger::log_to_file(&file, &s) {
+                    Self::report_io_error("file write", e);
+                }
             }
             RaaLoggerMode::Buffer(buf) => {
                 RaaLogger::log_to_buffer(buf, s);
@@ -154,7 +167,10 @@ impl log::Log for RaaLogger {
         let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
         if let RaaLoggerMode::File(file) = &*mode {
             use std::io::Write;
-            let _ = (&*file).flush();
+            let file = file.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = (&*file).flush() {
+                Self::report_io_error("file flush", e);
+            }
         }
     }
 }
