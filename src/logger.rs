@@ -69,16 +69,17 @@ impl RaaLogger {
 //  //  //  //  //  //  //  //
 impl RaaLogger {
     fn set_mode(&self, new_mode: RaaLoggerMode) -> &Self {
-        let mode: &mut RaaLoggerMode = &mut self.mode.write().expect("set_pts: RwLock");
+        let mode: &mut RaaLoggerMode = &mut self
+            .mode
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
         *mode = new_mode;
 
         self
     }
 
     fn log_to_buffer(b: &RwLock<Vec<String>>, s: String) {
-        let buf: &mut Vec<String> = &mut b
-            .write()
-            .expect("RwLock can't read RaaLogLogger.Buffer(buf)");
+        let buf: &mut Vec<String> = &mut b.write().unwrap_or_else(|e| e.into_inner());
         buf.push(s);
     }
 
@@ -120,9 +121,9 @@ impl RaaLogger {
 //  //  //  //  //  //  //  //
 impl log::Log for RaaLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        let mode: &RaaLoggerMode = &self.mode.read().expect("RwLock can't read RaaLogger.moode");
+        let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
-            RaaLoggerMode::Off => return false,
+            RaaLoggerMode::Off => false,
             _ => metadata.level() <= log::max_level(),
         }
     }
@@ -131,7 +132,7 @@ impl log::Log for RaaLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let mode: &RaaLoggerMode = &self.mode.read().expect("RaaLog.log: RwLock");
+        let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
             RaaLoggerMode::Off => return,
             RaaLoggerMode::File(file) => {
@@ -144,18 +145,20 @@ impl log::Log for RaaLogger {
                 RaaLogger::log_to_buffer(buf, s);
             }
             RaaLoggerMode::StdErr => {
+                use std::io::Write;
                 let s = Self::reformat(record);
-                eprintln!("{}", s);
+                let _ = writeln!(std::io::stderr().lock(), "{}", s);
             }
             RaaLoggerMode::StdOut => {
+                use std::io::Write;
                 let s = Self::reformat(record);
-                println!("{}", s);
+                let _ = writeln!(std::io::stdout().lock(), "{}", s);
             }
         }
     }
 
     fn flush(&self) {
-        let mode = self.mode.read().expect("flush: RwLock");
+        let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
         if let RaaLoggerMode::File(file) = &*mode {
             use std::io::Write;
             let _ = (&*file).flush();
