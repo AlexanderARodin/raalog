@@ -7,6 +7,7 @@ mod convertor;
 //  //  //  //  //  //  //  //
 static RAA_LOGGER: RaaLogger = RaaLogger {
     mode: RwLock::new(RaaLoggerMode::StdErr),
+    id: RwLock::new(None),
 };
 //  //  //  //  //  //  //  //
 enum RaaLoggerMode {
@@ -20,6 +21,7 @@ enum RaaLoggerMode {
 //  //  //  //  //  //  //  //
 pub struct RaaLogger {
     mode: RwLock<RaaLoggerMode>,
+    id: RwLock<Option<String>>,
 }
 
 #[allow(dead_code)]
@@ -63,6 +65,21 @@ impl RaaLogger {
     pub fn set_silent_mode(&self) -> &Self {
         self.set_mode(RaaLoggerMode::Off)
     }
+
+    /// Sets an optional identifier printed on every log line:
+    /// `[ERROR] (someId) : some info`. Pass `None` to disable.
+    pub fn set_id<S: AsRef<str>>(&self, id: S) -> &Self {
+        let slot: &mut Option<String> = &mut self.id.write().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(format!(" ({})", id.as_ref()));
+        self
+    }
+
+    /// Removes the identifier previously set by [`RaaLogger::set_id`].
+    pub fn clear_id(&self) -> &Self {
+        let id: &mut Option<String> = &mut self.id.write().unwrap_or_else(|e| e.into_inner());
+        *id = None;
+        self
+    }
 }
 
 //  //  //  //  //  //  //  //
@@ -99,7 +116,7 @@ impl RaaLogger {
         );
     }
 
-    fn reformat(record: &Record) -> String {
+    fn reformat(record: &Record, id: Option<&str>) -> String {
         let message = record.args().to_string();
         let parsed = convertor::convert_to_lines(Some(&message));
         //let parsed = convertor::convert_to_lines(record.args().as_str());
@@ -117,7 +134,10 @@ impl RaaLogger {
                 convertor::LinePosition::Middle => '│',
                 convertor::LinePosition::Last => '└',
             };
-            result.push_str(&format!("[{:>5}] {} {}", record.level(), sign, line.0));
+            result.push_str(&match id {
+                Some(id) => format!("[{:>5}]{} {} {}", record.level(), id, sign, line.0),
+                None => format!("[{:>5}] {} {}", record.level(), sign, line.0),
+            });
         }
 
         result
@@ -140,7 +160,12 @@ impl log::Log for RaaLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let s = Self::reformat(record);
+        let id: Option<String> = self
+            .id
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let s = Self::reformat(record, id.as_deref());
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
             RaaLoggerMode::Off => {}
@@ -261,8 +286,36 @@ mod basic_validation {
     //  //  //  //  //  //  //  //
 
     #[test]
-    fn flush_does_not_panic() -> Result<()> {
+    fn id_in_lines() -> Result<()> {
+        static BUF_ID: RwLock<Vec<String>> = RwLock::new(Vec::new());
         let _g = logger_lock();
+        let _ = raalogger::init();
+        RAA_LOGGER.set_buffer_mode(&BUF_ID);
+        log::set_max_level(log::LevelFilter::Debug);
+
+        // default: no id
+        log::error!("plain");
+        // with id, including a multi-line message
+        RAA_LOGGER.set_id("someId");
+        log::error!("with id");
+        log::info!("line one\nline two");
+        // cleared again
+        RAA_LOGGER.clear_id();
+        log::warn!("cleared");
+
+        let buf_content = BUF_ID.read().unwrap().clone();
+        assert!(buf_content == vec![
+            "[ERROR] : plain",
+            "[ERROR] (someId) : with id",
+            "[ INFO] (someId) * line one\n[ INFO] (someId) └ line two",
+            "[ WARN] : cleared",
+        ]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn flush_does_not_panic() -> Result<()> {        let _g = logger_lock();
         let _ = crate::init();
         log::logger().flush();
         Ok(())
