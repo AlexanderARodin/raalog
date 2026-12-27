@@ -50,6 +50,6 @@ fn set_panic_hook() {
 
 ## others
 - [x] multi-line
-- [x] `flush()` — flushes the file in File mode, no-op otherwise
+- [x] optional per-line id — `set_id()` / `clear_id()`, off by default:
 - [x] idempotent `init()` — repeated calls return the same logger instead of failing
 - [x] I/O errors from file writes/flushes are reported to stderr (best-effort, never panics)
