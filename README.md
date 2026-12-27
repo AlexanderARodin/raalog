@@ -47,6 +47,7 @@ fn set_panic_hook() {
 - [x] to StdErr
 - [x] to StdOut
 - [x] to File
+- [x] to File + StdErr
 
 ## others
 - [x] multi-line

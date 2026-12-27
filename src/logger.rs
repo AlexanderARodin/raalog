@@ -15,6 +15,7 @@ enum RaaLoggerMode {
     StdOut,
     Buffer(&'static RwLock<Vec<String>>),
     File(std::sync::Mutex<std::fs::File>),
+    FileAndStdErr(std::sync::Mutex<std::fs::File>),
 }
 
 //  //  //  //  //  //  //  //
@@ -65,6 +66,19 @@ impl RaaLogger {
         self.set_mode(RaaLoggerMode::File(std::sync::Mutex::new(file)));
         Ok(self)
     }
+    /// Logs to both a file and stderr.
+    pub fn set_file_and_stderr_mode<P: AsRef<std::path::Path>>(
+        &self,
+        file_name: &P,
+    ) -> std::io::Result<&Self> {
+        let file = std::fs::File::options()
+            .append(true)
+            .create(true)
+            .open(file_name)?;
+        self.set_mode(RaaLoggerMode::FileAndStdErr(std::sync::Mutex::new(file)));
+        Ok(self)
+    }
+
     pub fn set_buffer_mode(&self, buf: &'static RwLock<Vec<String>>) -> &Self {
         self.set_mode(RaaLoggerMode::Buffer(buf))
     }
@@ -179,7 +193,11 @@ impl log::Log for RaaLogger {
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
             RaaLoggerMode::Off => {}
-            RaaLoggerMode::File(file) => {
+            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStdErr(file) => {
+                if matches!(mode, RaaLoggerMode::FileAndStdErr(_)) {
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stderr().lock(), "{}", s);
+                }
                 let file = file.lock().unwrap_or_else(|e| e.into_inner());
                 if let Err(e) = RaaLogger::log_to_file(&file, &s) {
                     Self::report_io_error("file write", e);
@@ -201,7 +219,7 @@ impl log::Log for RaaLogger {
 
     fn flush(&self) {
         let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
-        if let RaaLoggerMode::File(file) = &*mode {
+        if let RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStdErr(file) = &*mode {
             use std::io::Write;
             let file = file.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(e) = (&*file).flush() {
@@ -301,7 +319,7 @@ mod basic_validation {
     fn id_in_lines() -> Result<()> {
         static BUF_ID: RwLock<Vec<String>> = RwLock::new(Vec::new());
         let _g = logger_lock();
-        let _ = raalogger::init();
+        let _ = crate::init();
         RAA_LOGGER.set_buffer_mode(&BUF_ID);
         log::set_max_level(log::LevelFilter::Debug);
 
@@ -323,6 +341,25 @@ mod basic_validation {
             "[ WARN] : cleared",
         ]);
 
+        Ok(())
+    }
+
+    #[test]
+    fn file_and_stderr_writes_file() -> Result<()> {
+        let _g = logger_lock();
+        let _ = raalog::init();
+
+        let path = std::env::temp_dir().join("raalog_file_and_stderr_test.log");
+        let _ = std::fs::remove_file(&path);
+
+        RAA_LOGGER.set_file_and_stderr_mode(&&path)?;
+        log::error!("hybrid message");
+        log::logger().flush();
+
+        let contents = std::fs::read_to_string(&path)?;
+        assert!(contents.contains("[ERROR] : hybrid message"));
+
+        let _ = std::fs::remove_file(&path);
         Ok(())
     }
 
