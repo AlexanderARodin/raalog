@@ -1,7 +1,11 @@
 [package]
 name = "raalog"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+description = "Minimalist synchronous logger implementation for the log facade"
+license = "MIT"
+repository = "https://github.com/AlexanderARodin/raalog"
+readme = "README.md"
 
 [dependencies]
-log = "0.4.22"
+log = "0.4"

@@ -37,6 +37,13 @@ pub struct RaaLogger {
 }
 
 impl RaaLogger {
+    /// Installs the global `raalog` logger and returns it for fluent chaining.
+    ///
+    /// Calling this again when `raalog` is already installed returns the same
+    /// logger. The maximum level defaults to `Info` on first installation and is
+    /// left unchanged on repeated calls; use [`RaaLogger::set_level`] to change it.
+    ///
+    /// Returns [`InitError`] if a different logger is already installed.
     pub fn init() -> std::result::Result<&'static Self, InitError> {
         if let Err(ee) = log::set_logger(&RAA_LOGGER) {
             // A logger is already installed; treat it as ours only if it really is.
@@ -49,11 +56,13 @@ impl RaaLogger {
         Ok(&RAA_LOGGER)
     }
 
+    /// Sets the maximum level that will be logged.
     pub fn set_level(&self, level: log::LevelFilter) -> &Self {
         log::set_max_level(level);
         self
     }
 
+    /// Logs to the given file, creating or appending to it.
     pub fn set_file_mode<P: AsRef<std::path::Path>>(&self, file_name: P) -> std::io::Result<&Self> {
         let file = Self::open_append_file(file_name)?;
         self.set_mode(RaaLoggerMode::File(file));
@@ -69,15 +78,19 @@ impl RaaLogger {
         Ok(self)
     }
 
+    /// Logs each formatted message to a caller-owned `'static` buffer.
     pub fn set_buffer_mode(&self, buf: &'static RwLock<Vec<String>>) -> &Self {
         self.set_mode(RaaLoggerMode::Buffer(buf))
     }
+    /// Logs to stderr (the default mode).
     pub fn set_stderr_mode(&self) -> &Self {
         self.set_mode(RaaLoggerMode::Stderr)
     }
+    /// Logs to stdout.
     pub fn set_stdout_mode(&self) -> &Self {
         self.set_mode(RaaLoggerMode::Stdout)
     }
+    /// Disables logging output.
     pub fn set_silent_mode(&self) -> &Self {
         self.set_mode(RaaLoggerMode::Silent)
     }
@@ -86,7 +99,7 @@ impl RaaLogger {
     /// `[ERROR] (someId) : some info`. Use [`RaaLogger::clear_id`] to disable it.
     pub fn set_id<S: AsRef<str>>(&self, id: S) -> &Self {
         let mut slot = self.id.write().unwrap_or_else(|e| e.into_inner());
-        *slot = Some(format!(" ({})", id.as_ref()));
+        *slot = Some(id.as_ref().to_string());
         self
     }
 
@@ -155,7 +168,7 @@ impl RaaLogger {
                 converter::LinePosition::Last => '└',
             };
             result.push_str(&match id {
-                Some(id) => format!("[{:>5}]{} {} {}", record.level(), id, sign, line.0),
+                Some(id) => format!("[{:>5}] ({}) {} {}", record.level(), id, sign, line.0),
                 None => format!("[{:>5}] {} {}", record.level(), sign, line.0),
             });
         }
@@ -183,6 +196,7 @@ impl log::Log for RaaLogger {
         let id: Option<String> = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
         let s = Self::reformat(record, id.as_deref());
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
+        // Stdout/stderr writes are best-effort: their errors are intentionally ignored.
         match mode {
             RaaLoggerMode::Silent => {}
             RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) => {
@@ -383,14 +397,6 @@ mod basic_validation {
         let _g = TestGuard::new();
         let _ = crate::init();
         log::logger().flush();
-        Ok(())
-    }
-
-    #[test]
-    fn to_stderr() -> Result<()> {
-        let _g = TestGuard::new();
-        let _ = raalog::init();
-
         Ok(())
     }
 }

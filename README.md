@@ -10,8 +10,7 @@ raalog = { git = "https://github.com/AlexanderARodin/raalog.git", branch = "main
 ## usage
 ```rust
 use std::result::Result;
-#[allow(unused_imports)]
-use raalog::{debug, error, info, trace, warn};
+use raalog::{error, trace};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     log_init()?;
@@ -41,16 +40,50 @@ fn set_panic_hook() {
 }
 ```
 
+## per-line id
+```rust
+use raalog::info;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logger = raalog::init()?;
+    logger.set_id("worker-1");
+    info!("request handled");
+    logger.clear_id();
+    Ok(())
+}
+```
+
+## buffered logging
+`set_buffer_mode()` writes formatted lines into a caller-owned `'static` buffer, so declare it as a `static`:
+
+```rust
+use raalog::info;
+use std::sync::RwLock;
+
+static LOG_BUFFER: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logger = raalog::init()?;
+    logger.set_buffer_mode(&LOG_BUFFER);
+
+    info!("captured message");
+
+    let lines = LOG_BUFFER.read().unwrap();
+    assert_eq!(lines.as_slice(), ["[ INFO] : captured message"]);
+    Ok(())
+}
+```
+
 ## logging modes
-- [x] silent
-- [x] to Buffer
-- [x] to Stderr
-- [x] to Stdout
-- [x] to File
-- [x] to File + Stderr
+- [x] silent — `set_silent_mode()`
+- [x] to buffer — `set_buffer_mode()`
+- [x] to stderr — `set_stderr_mode()`
+- [x] to stdout — `set_stdout_mode()`
+- [x] to file — `set_file_mode()`
+- [x] to file + stderr — `set_file_and_stderr_mode()`
 
 ## others
 - [x] multi-line
-- [x] optional per-line id — `set_id()` / `clear_id()`, off by default:
+- [x] optional per-line id — `set_id()` / `clear_id()`, off by default
 - [x] idempotent `init()` — repeated calls return the same logger instead of failing
 - [x] I/O errors from file writes/flushes are reported to stderr (best-effort, never panics)
