@@ -44,10 +44,10 @@ fn set_panic_hook() {
 ## logging modes
 - [x] silent
 - [x] to Buffer
-- [x] to StdErr
-- [x] to StdOut
+- [x] to Stderr
+- [x] to Stdout
 - [x] to File
-- [x] to File + StdErr
+- [x] to File + Stderr
 
 ## others
 - [x] multi-line

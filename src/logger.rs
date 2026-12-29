@@ -1,21 +1,21 @@
 use log::{Metadata, Record};
 use std::sync::RwLock;
 
-mod convertor;
+mod converter;
 
 //  //  //  //  //  //  //  //
 static RAA_LOGGER: RaaLogger = RaaLogger {
-    mode: RwLock::new(RaaLoggerMode::StdErr),
+    mode: RwLock::new(RaaLoggerMode::Stderr),
     id: RwLock::new(None),
 };
 //  //  //  //  //  //  //  //
 enum RaaLoggerMode {
-    Off,
-    StdErr,
-    StdOut,
+    Silent,
+    Stderr,
+    Stdout,
     Buffer(&'static RwLock<Vec<String>>),
     File(std::sync::Mutex<std::fs::File>),
-    FileAndStdErr(std::sync::Mutex<std::fs::File>),
+    FileAndStderr(std::sync::Mutex<std::fs::File>),
 }
 
 //  //  //  //  //  //  //  //
@@ -71,7 +71,7 @@ impl RaaLogger {
             .append(true)
             .create(true)
             .open(file_name)?;
-        self.set_mode(RaaLoggerMode::FileAndStdErr(std::sync::Mutex::new(file)));
+        self.set_mode(RaaLoggerMode::FileAndStderr(std::sync::Mutex::new(file)));
         Ok(self)
     }
 
@@ -79,13 +79,13 @@ impl RaaLogger {
         self.set_mode(RaaLoggerMode::Buffer(buf))
     }
     pub fn set_stderr_mode(&self) -> &Self {
-        self.set_mode(RaaLoggerMode::StdErr)
+        self.set_mode(RaaLoggerMode::Stderr)
     }
     pub fn set_stdout_mode(&self) -> &Self {
-        self.set_mode(RaaLoggerMode::StdOut)
+        self.set_mode(RaaLoggerMode::Stdout)
     }
     pub fn set_silent_mode(&self) -> &Self {
-        self.set_mode(RaaLoggerMode::Off)
+        self.set_mode(RaaLoggerMode::Silent)
     }
 
     /// Sets an optional identifier printed on every log line:
@@ -137,7 +137,7 @@ impl RaaLogger {
 
     fn reformat(record: &Record, id: Option<&str>) -> String {
         let message = record.args().to_string();
-        let parsed = convertor::convert_to_lines(&message);
+        let parsed = converter::convert_to_lines(&message);
         let mut result = String::new();
 
         for line in parsed {
@@ -145,10 +145,10 @@ impl RaaLogger {
                 result.push('\n');
             }
             let sign = match line.1 {
-                convertor::LinePosition::Single => ':',
-                convertor::LinePosition::First => '*',
-                convertor::LinePosition::Middle => '│',
-                convertor::LinePosition::Last => '└',
+                converter::LinePosition::Single => ':',
+                converter::LinePosition::First => '*',
+                converter::LinePosition::Middle => '│',
+                converter::LinePosition::Last => '└',
             };
             result.push_str(&match id {
                 Some(id) => format!("[{:>5}]{} {} {}", record.level(), id, sign, line.0),
@@ -167,7 +167,7 @@ impl log::Log for RaaLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
-            RaaLoggerMode::Off => false,
+            RaaLoggerMode::Silent => false,
             _ => metadata.level() <= log::max_level(),
         }
     }
@@ -180,9 +180,9 @@ impl log::Log for RaaLogger {
         let s = Self::reformat(record, id.as_deref());
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
-            RaaLoggerMode::Off => {}
-            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStdErr(file) => {
-                if matches!(mode, RaaLoggerMode::FileAndStdErr(_)) {
+            RaaLoggerMode::Silent => {}
+            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) => {
+                if matches!(mode, RaaLoggerMode::FileAndStderr(_)) {
                     use std::io::Write;
                     let _ = writeln!(std::io::stderr().lock(), "{}", s);
                 }
@@ -194,11 +194,11 @@ impl log::Log for RaaLogger {
             RaaLoggerMode::Buffer(buf) => {
                 RaaLogger::log_to_buffer(buf, s);
             }
-            RaaLoggerMode::StdErr => {
+            RaaLoggerMode::Stderr => {
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr().lock(), "{}", s);
             }
-            RaaLoggerMode::StdOut => {
+            RaaLoggerMode::Stdout => {
                 use std::io::Write;
                 let _ = writeln!(std::io::stdout().lock(), "{}", s);
             }
@@ -207,7 +207,7 @@ impl log::Log for RaaLogger {
 
     fn flush(&self) {
         let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
-        if let RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStdErr(file) = &*mode {
+        if let RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) = &*mode {
             use std::io::Write;
             let file = file.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(e) = (&*file).flush() {
