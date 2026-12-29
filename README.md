@@ -87,3 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - [x] optional per-line id — `set_id()` / `clear_id()`, off by default
 - [x] idempotent `init()` — repeated calls return the same logger instead of failing
 - [x] I/O errors from file writes/flushes are reported to stderr (best-effort, never panics)
+
+## TODO (post-freeze)
+- [ ] ratatui integration: buffer sink rendered into a log pane; add bounded buffer (ring, drop-oldest) against unbounded memory growth, plus `clear()`/`drain()` and a sequence counter for incremental reads
+- [ ] combined sinks (e.g. file + buffer) for TUI apps that also want persistent logs
