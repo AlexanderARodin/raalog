@@ -55,11 +55,8 @@ impl RaaLogger {
     }
 
     pub fn set_file_mode<P: AsRef<std::path::Path>>(&self, file_name: P) -> std::io::Result<&Self> {
-        let file = std::fs::File::options()
-            .append(true)
-            .create(true)
-            .open(file_name)?;
-        self.set_mode(RaaLoggerMode::File(std::sync::Mutex::new(file)));
+        let file = Self::open_append_file(file_name)?;
+        self.set_mode(RaaLoggerMode::File(file));
         Ok(self)
     }
     /// Logs to both a file and stderr.
@@ -67,11 +64,8 @@ impl RaaLogger {
         &self,
         file_name: P,
     ) -> std::io::Result<&Self> {
-        let file = std::fs::File::options()
-            .append(true)
-            .create(true)
-            .open(file_name)?;
-        self.set_mode(RaaLoggerMode::FileAndStderr(std::sync::Mutex::new(file)));
+        let file = Self::open_append_file(file_name)?;
+        self.set_mode(RaaLoggerMode::FileAndStderr(file));
         Ok(self)
     }
 
@@ -108,6 +102,16 @@ impl RaaLogger {
 //        internal          //
 //  //  //  //  //  //  //  //
 impl RaaLogger {
+    fn open_append_file<P: AsRef<std::path::Path>>(
+        file_name: P,
+    ) -> std::io::Result<std::sync::Mutex<std::fs::File>> {
+        let file = std::fs::File::options()
+            .append(true)
+            .create(true)
+            .open(file_name)?;
+        Ok(std::sync::Mutex::new(file))
+    }
+
     fn set_mode(&self, new_mode: RaaLoggerMode) -> &Self {
         let mode: &mut RaaLoggerMode = &mut self.mode.write().unwrap_or_else(|e| e.into_inner());
         *mode = new_mode;
