@@ -12,4 +12,3 @@ pub use log::LevelFilter;
 pub fn init() -> std::result::Result<&'static RaaLogger, InitError> {
     RaaLogger::init()
 }
-

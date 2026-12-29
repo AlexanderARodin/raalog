@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 //  //  //  //  //  //  //  //
 fn log_init() -> Result<(), Box<dyn std::error::Error>> {
     raalog::init()?
-        .set_file_mode(&"/tmp/rust_debug.log")?
+        .set_file_mode("/tmp/rust_debug.log")?
         .set_level(raalog::LevelFilter::Trace);
 
     trace!("\n.\n----->\n############");

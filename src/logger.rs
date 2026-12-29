@@ -36,7 +36,6 @@ pub struct RaaLogger {
     id: RwLock<Option<String>>,
 }
 
-#[allow(dead_code)]
 impl RaaLogger {
     pub fn init() -> std::result::Result<&'static Self, InitError> {
         if let Err(ee) = log::set_logger(&RAA_LOGGER) {
@@ -55,10 +54,7 @@ impl RaaLogger {
         self
     }
 
-    pub fn set_file_mode<P: AsRef<std::path::Path>>(
-        &self,
-        file_name: &P,
-    ) -> std::io::Result<&Self> {
+    pub fn set_file_mode<P: AsRef<std::path::Path>>(&self, file_name: P) -> std::io::Result<&Self> {
         let file = std::fs::File::options()
             .append(true)
             .create(true)
@@ -69,7 +65,7 @@ impl RaaLogger {
     /// Logs to both a file and stderr.
     pub fn set_file_and_stderr_mode<P: AsRef<std::path::Path>>(
         &self,
-        file_name: &P,
+        file_name: P,
     ) -> std::io::Result<&Self> {
         let file = std::fs::File::options()
             .append(true)
@@ -93,17 +89,17 @@ impl RaaLogger {
     }
 
     /// Sets an optional identifier printed on every log line:
-    /// `[ERROR] (someId) : some info`. Pass `None` to disable.
+    /// `[ERROR] (someId) : some info`. Use [`RaaLogger::clear_id`] to disable it.
     pub fn set_id<S: AsRef<str>>(&self, id: S) -> &Self {
-        let slot: &mut Option<String> = &mut self.id.write().unwrap_or_else(|e| e.into_inner());
+        let mut slot = self.id.write().unwrap_or_else(|e| e.into_inner());
         *slot = Some(format!(" ({})", id.as_ref()));
         self
     }
 
     /// Removes the identifier previously set by [`RaaLogger::set_id`].
     pub fn clear_id(&self) -> &Self {
-        let id: &mut Option<String> = &mut self.id.write().unwrap_or_else(|e| e.into_inner());
-        *id = None;
+        let mut slot = self.id.write().unwrap_or_else(|e| e.into_inner());
+        *slot = None;
         self
     }
 }
@@ -124,12 +120,9 @@ impl RaaLogger {
         buf.push(s);
     }
 
-    fn log_to_file(file: &std::fs::File, s: &str) -> std::io::Result<()> {
+    fn log_to_file(mut file: &std::fs::File, s: &str) -> std::io::Result<()> {
         use std::io::Write;
-        let mut line = s.to_owned();
-        line.push('\n');
-        (&*file).write_all(line.as_bytes())?;
-        Ok(())
+        writeln!(file, "{}", s)
     }
 
     fn report_io_error(context: &str, err: std::io::Error) {
@@ -144,7 +137,7 @@ impl RaaLogger {
 
     fn reformat(record: &Record, id: Option<&str>) -> String {
         let message = record.args().to_string();
-        let parsed = convertor::convert_to_lines(Some(&message));
+        let parsed = convertor::convert_to_lines(&message);
         let mut result = String::new();
 
         for line in parsed {
@@ -152,7 +145,6 @@ impl RaaLogger {
                 result.push('\n');
             }
             let sign = match line.1 {
-                convertor::LinePosition::NULL => '?',
                 convertor::LinePosition::Single => ':',
                 convertor::LinePosition::First => '*',
                 convertor::LinePosition::Middle => '│',
@@ -184,11 +176,7 @@ impl log::Log for RaaLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let id: Option<String> = self
-            .id
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let id: Option<String> = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
         let s = Self::reformat(record, id.as_deref());
         let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
         match mode {
@@ -240,23 +228,43 @@ mod basic_validation {
 
     type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-    fn logger_lock() -> MutexGuard<'static, ()> {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| Mutex::new(()))
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+    /// Serializes tests that touch global logger state and gives each one a
+    /// deterministic baseline (Info level, no id, silent mode).
+    struct TestGuard {
+        _lock: MutexGuard<'static, ()>,
+    }
+
+    impl TestGuard {
+        fn new() -> Self {
+            static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+            let lock = LOCK
+                .get_or_init(|| Mutex::new(()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            log::set_max_level(log::LevelFilter::Info);
+            RAA_LOGGER.clear_id();
+            RAA_LOGGER.set_silent_mode();
+            Self { _lock: lock }
+        }
+    }
+
+    impl Drop for TestGuard {
+        fn drop(&mut self) {
+            RAA_LOGGER.clear_id();
+            RAA_LOGGER.set_silent_mode();
+        }
     }
 
     #[test]
     fn single_init() -> Result<()> {
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = raalog::init();
         Ok(())
     }
 
     #[test]
     fn double_init() -> Result<()> {
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = raalog::init()?;
         RaaLogger::init().expect("double init of RaaLogger");
         Ok(())
@@ -265,7 +273,7 @@ mod basic_validation {
     static BUF_E: RwLock<Vec<String>> = RwLock::new(Vec::new());
     #[test]
     fn buffer_err() -> Result<()> {
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = raalog::init();
         RAA_LOGGER.set_buffer_mode(&BUF_E);
 
@@ -318,7 +326,7 @@ mod basic_validation {
     #[test]
     fn id_in_lines() -> Result<()> {
         static BUF_ID: RwLock<Vec<String>> = RwLock::new(Vec::new());
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = crate::init();
         RAA_LOGGER.set_buffer_mode(&BUF_ID);
         log::set_max_level(log::LevelFilter::Debug);
@@ -334,25 +342,28 @@ mod basic_validation {
         log::warn!("cleared");
 
         let buf_content = BUF_ID.read().unwrap().clone();
-        assert!(buf_content == vec![
-            "[ERROR] : plain",
-            "[ERROR] (someId) : with id",
-            "[ INFO] (someId) * line one\n[ INFO] (someId) └ line two",
-            "[ WARN] : cleared",
-        ]);
+        assert!(
+            buf_content
+                == vec![
+                    "[ERROR] : plain",
+                    "[ERROR] (someId) : with id",
+                    "[ INFO] (someId) * line one\n[ INFO] (someId) └ line two",
+                    "[ WARN] : cleared",
+                ]
+        );
 
         Ok(())
     }
 
     #[test]
     fn file_and_stderr_writes_file() -> Result<()> {
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = raalog::init();
 
         let path = std::env::temp_dir().join("raalog_file_and_stderr_test.log");
         let _ = std::fs::remove_file(&path);
 
-        RAA_LOGGER.set_file_and_stderr_mode(&&path)?;
+        RAA_LOGGER.set_file_and_stderr_mode(&path)?;
         log::error!("hybrid message");
         log::logger().flush();
 
@@ -364,7 +375,8 @@ mod basic_validation {
     }
 
     #[test]
-    fn flush_does_not_panic() -> Result<()> {        let _g = logger_lock();
+    fn flush_does_not_panic() -> Result<()> {
+        let _g = TestGuard::new();
         let _ = crate::init();
         log::logger().flush();
         Ok(())
@@ -372,7 +384,7 @@ mod basic_validation {
 
     #[test]
     fn to_stderr() -> Result<()> {
-        let _g = logger_lock();
+        let _g = TestGuard::new();
         let _ = raalog::init();
 
         Ok(())
