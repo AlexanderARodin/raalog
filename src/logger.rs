@@ -137,9 +137,9 @@ impl RaaLogger {
         buf.push(s);
     }
 
-    fn log_to_file(mut file: &std::fs::File, s: &str) -> std::io::Result<()> {
+    fn log_to_file(mut file: &std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
-        writeln!(file, "{}", s)
+        file.write_all(bytes)
     }
 
     fn report_io_error(context: &str, err: std::io::Error) {
@@ -193,35 +193,84 @@ impl log::Log for RaaLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let id: Option<String> = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let s = Self::reformat(record, id.as_deref());
-        let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
-        // Stdout/stderr writes are best-effort: their errors are intentionally ignored.
+
+        // 1. Check the mode: if Silent, rerurn w\o any allocation
+        let mode = &*self.mode.read().unwrap_or_else(|e| e.into_inner());
+        if matches!(mode, RaaLoggerMode::Silent) {
+            return;
+        }
+
+        let id = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut s = Self::reformat(record, id.as_deref());
+
+        // 2. Buffer-mode keep unthouched (no '\n' at the end)
+        if let RaaLoggerMode::Buffer(buf) = mode {
+            RaaLogger::log_to_buffer(buf, s);
+            return;
+        }
+
+        // 3. Allocate exactly 1 byte and append '\n'
+        s.reserve(1);
+        s.push('\n');
+        let bytes = s.as_bytes();
+
+        use std::io::Write;
         match mode {
-            RaaLoggerMode::Silent => {}
-            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) => {
-                if matches!(mode, RaaLoggerMode::FileAndStderr(_)) {
-                    use std::io::Write;
-                    let _ = writeln!(std::io::stderr().lock(), "{}", s);
-                }
+            RaaLoggerMode::File(file) => {
                 let file = file.lock().unwrap_or_else(|e| e.into_inner());
-                if let Err(e) = RaaLogger::log_to_file(&file, &s) {
+                if let Err(e) = RaaLogger::log_to_file(&file, bytes) {
                     Self::report_io_error("file write", e);
                 }
             }
-            RaaLoggerMode::Buffer(buf) => {
-                RaaLogger::log_to_buffer(buf, s);
+            RaaLoggerMode::FileAndStderr(file) => {
+                let _ = std::io::stderr().lock().write_all(bytes);
+                let file = file.lock().unwrap_or_else(|e| e.into_inner());
+                if let Err(e) = RaaLogger::log_to_file(&file, bytes) {
+                    Self::report_io_error("file write", e);
+                }
             }
             RaaLoggerMode::Stderr => {
-                use std::io::Write;
-                let _ = writeln!(std::io::stderr().lock(), "{}", s);
+                let _ = std::io::stderr().lock().write_all(bytes);
             }
             RaaLoggerMode::Stdout => {
-                use std::io::Write;
-                let _ = writeln!(std::io::stdout().lock(), "{}", s);
+                let _ = std::io::stdout().lock().write_all(bytes);
             }
+            RaaLoggerMode::Silent | RaaLoggerMode::Buffer(_) => unreachable!(),
         }
     }
+    //    fn log(&self, record: &Record) {
+    //        if !self.enabled(record.metadata()) {
+    //            return;
+    //        }
+    //        let id: Option<String> = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
+    //        let s = Self::reformat(record, id.as_deref());
+    //        let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
+    //        // Stdout/stderr writes are best-effort: their errors are intentionally ignored.
+    //        match mode {
+    //            RaaLoggerMode::Silent => {}
+    //            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) => {
+    //                if matches!(mode, RaaLoggerMode::FileAndStderr(_)) {
+    //                    use std::io::Write;
+    //                    let _ = writeln!(std::io::stderr().lock(), "{}", s);
+    //                }
+    //                let file = file.lock().unwrap_or_else(|e| e.into_inner());
+    //                if let Err(e) = RaaLogger::log_to_file(&file, &s) {
+    //                    Self::report_io_error("file write", e);
+    //                }
+    //            }
+    //            RaaLoggerMode::Buffer(buf) => {
+    //                RaaLogger::log_to_buffer(buf, s);
+    //            }
+    //            RaaLoggerMode::Stderr => {
+    //                use std::io::Write;
+    //                let _ = writeln!(std::io::stderr().lock(), "{}", s);
+    //            }
+    //            RaaLoggerMode::Stdout => {
+    //                use std::io::Write;
+    //                let _ = writeln!(std::io::stdout().lock(), "{}", s);
+    //            }
+    //        }
+    //    }
 
     fn flush(&self) {
         let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
