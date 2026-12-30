@@ -153,27 +153,46 @@ impl RaaLogger {
     }
 
     fn reformat(record: &Record, id: Option<&str>) -> String {
-        let message = record.args().to_string();
-        let parsed = converter::convert_to_lines(&message);
-        let mut result = String::new();
+        use std::borrow::Cow;
+        use std::fmt::Write;
 
-        for line in parsed {
-            if !result.is_empty() {
-                result.push('\n');
+        // 1. Zero-copy message extraction
+        let raw: Cow<'_, str> = match record.args().as_str() {
+            Some(s) => Cow::Borrowed(s),
+            None => Cow::Owned(record.args().to_string()),
+        };
+
+        // 2. One upfront allocation
+        let id_len = id.map_or(0, |s| s.len() + 3);
+        let mut out = String::with_capacity(raw.len() + id_len + 64);
+
+        let level = record.level();
+
+        // 3. Lazy line iteration, writing directly into `out`
+        for (idx, (line, pos)) in converter::convert_to_lines(&raw).enumerate() {
+            if idx > 0 {
+                out.push('\n');
             }
-            let sign = match line.1 {
+
+            let marker = match pos {
                 converter::LinePosition::Single => ':',
                 converter::LinePosition::First => '*',
                 converter::LinePosition::Middle => '│',
                 converter::LinePosition::Last => '└',
             };
-            result.push_str(&match id {
-                Some(id) => format!("[{:>5}] ({}) {} {}", record.level(), id, sign, line.0),
-                None => format!("[{:>5}] {} {}", record.level(), sign, line.0),
-            });
+
+            // Header format: `[LEVEL] (id) marker line`, matching existing tests.
+            match id {
+                Some(id_val) => {
+                    let _ = write!(out, "[{:>5}] ({}) {} {}", level, id_val, marker, line);
+                }
+                None => {
+                    let _ = write!(out, "[{:>5}] {} {}", level, marker, line);
+                }
+            }
         }
 
-        result
+        out
     }
 }
 
