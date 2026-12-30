@@ -194,8 +194,11 @@ impl log::Log for RaaLogger {
             return;
         }
 
-        // 1. Check the mode: if Silent, rerurn w\o any allocation
+        // Take a read guard for the whole call so the mode cannot change mid-log.
         let mode = &*self.mode.read().unwrap_or_else(|e| e.into_inner());
+
+        // Silent mode is handled here as well as in `enabled()` to avoid
+        // formatting or allocating before bailing out.
         if matches!(mode, RaaLoggerMode::Silent) {
             return;
         }
@@ -203,17 +206,18 @@ impl log::Log for RaaLogger {
         let id = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
         let mut s = Self::reformat(record, id.as_deref());
 
-        // 2. Buffer-mode keep unthouched (no '\n' at the end)
+        // Buffer entries are stored as-is, without a trailing newline.
         if let RaaLoggerMode::Buffer(buf) = mode {
             RaaLogger::log_to_buffer(buf, s);
             return;
         }
 
-        // 3. Allocate exactly 1 byte and append '\n'
-        s.reserve(1);
+        // File/stdout/stderr sinks expect one newline-terminated record.
         s.push('\n');
         let bytes = s.as_bytes();
 
+        // Stdout/stderr writes are best-effort (errors ignored); file errors are
+        // reported to stderr, since logging must never panic on I/O failure.
         use std::io::Write;
         match mode {
             RaaLoggerMode::File(file) => {
@@ -238,39 +242,6 @@ impl log::Log for RaaLogger {
             RaaLoggerMode::Silent | RaaLoggerMode::Buffer(_) => unreachable!(),
         }
     }
-    //    fn log(&self, record: &Record) {
-    //        if !self.enabled(record.metadata()) {
-    //            return;
-    //        }
-    //        let id: Option<String> = self.id.read().unwrap_or_else(|e| e.into_inner()).clone();
-    //        let s = Self::reformat(record, id.as_deref());
-    //        let mode: &RaaLoggerMode = &self.mode.read().unwrap_or_else(|e| e.into_inner());
-    //        // Stdout/stderr writes are best-effort: their errors are intentionally ignored.
-    //        match mode {
-    //            RaaLoggerMode::Silent => {}
-    //            RaaLoggerMode::File(file) | RaaLoggerMode::FileAndStderr(file) => {
-    //                if matches!(mode, RaaLoggerMode::FileAndStderr(_)) {
-    //                    use std::io::Write;
-    //                    let _ = writeln!(std::io::stderr().lock(), "{}", s);
-    //                }
-    //                let file = file.lock().unwrap_or_else(|e| e.into_inner());
-    //                if let Err(e) = RaaLogger::log_to_file(&file, &s) {
-    //                    Self::report_io_error("file write", e);
-    //                }
-    //            }
-    //            RaaLoggerMode::Buffer(buf) => {
-    //                RaaLogger::log_to_buffer(buf, s);
-    //            }
-    //            RaaLoggerMode::Stderr => {
-    //                use std::io::Write;
-    //                let _ = writeln!(std::io::stderr().lock(), "{}", s);
-    //            }
-    //            RaaLoggerMode::Stdout => {
-    //                use std::io::Write;
-    //                let _ = writeln!(std::io::stdout().lock(), "{}", s);
-    //            }
-    //        }
-    //    }
 
     fn flush(&self) {
         let mode = self.mode.read().unwrap_or_else(|e| e.into_inner());
